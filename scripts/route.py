@@ -59,6 +59,46 @@ ZH_HINTS = {
 }
 ALIASES = {"sciencedirect": "sd", "draw.io": "drawio diagram", "bug": "debugging", "error": "debugging"}
 
+# Task-only aliases. Match whole skill IDs so "fast" and "idea" don't spill
+# into unrelated skills. A repeated cue never stacks bonuses for the same ID.
+INTENT_ALIASES = (
+    (r"科研选题|研究选题|课题方向|研究空白|研究缺口|研究空缺|研究盲点|研究热点|创新方向|"
+     r"值得(?:做|研究)的(?:课题|方向|问题)|研究.{0,5}(?:没解决|未解决|没人做)|"
+     r"(?:论文|课题|科研|研究|挖掘|寻找|提出|找).{0,8}(?:创新点|新方向|选题)|"
+     r"\b(?:research (?:gaps?|ideas?|topics?|directions?)|open research problems?|idea discovery)\b",
+     ("insightpro", "idea-discovery")),
+    (r"(?<!专利)(?<![检排核审调])查新(?!闻|版|建|增)|创新性(?:验证|评估|审查)|"
+     r"(?:验证|评估|判断|核查).{0,8}(?:创新性|新颖性)|"
+     r"(?:有没|是否|已经|以前|之前)有人.{0,4}(?:做过|研究过|发表过)|"
+     r"\b(?:novelty check|check (?:the )?novelty|verify novelty|prior research)\b",
+     ("novelty-check", "insightpro")),
+    (r"性能瓶颈|性能分析|性能剖析|耗时分析|耗时最多|时间都?花在|哪里最慢|"
+     r"(?:代码|程序|脚本|函数|接口|服务|运行|执行|跑).{0,8}(?:太慢|很慢|好慢|这么慢|特别慢)|"
+     r"\b(?:performance bottlenecks?|profile (?:this |my |the )?(?:code|script|app|program)|slow (?:script|code|command))\b",
+     ("fast-anything",)),
+    (r"运行加速|优化运行速度|加快运行|缩短(?:运行|执行|计算)时间|"
+     r"(?:程序|代码|脚本|函数|算法|计算|python).{0,8}(?:加速|提速|跑快|性能优化)|"
+     r"\bspeed up (?:this |my |the )?(?:code|script|program|function)\b",
+     ("fast-optimize", "fast-anything")),
+    (r"内存(?:泄[漏露]|占用|峰值|暴涨|(?:一直|持续|不断)在?(?:涨|增长|上升)|越用越多|消耗)|显存占用|"
+     r"(?:cpu|gpu|处理器)\s*(?:使用率|利用率|占用|开销|跑满|满载|飙高)|"
+     r"\b(?:memory (?:leaks?|usage|growth|footprint)|(?:cpu|gpu) (?:usage|utilization))\b",
+     ("fast-resources",)),
+    (r"性能回归|性能退化|优化验证|(?:验证|检查|确认|测试).{0,8}优化(?:效果|结果|是否)|"
+     r"(?:修改|改动|优化|更新|重构|补丁|改)(?:前后|后|完).{0,10}(?:性能|耗时|变慢|更慢|还慢|快了|提速)|"
+     r"\b(?:performance regressions?|verify (?:the )?(?:speedup|optimization))\b",
+     ("fast-verify",)),
+)
+
+
+def intent_aliases(text: str) -> dict[str, int]:
+    weights = {}
+    for pattern, names in INTENT_ALIASES:
+        if re.search(pattern, text, re.IGNORECASE):
+            for index, name in enumerate(names):
+                weights[name] = max(weights.get(name, 0), 3 - index)
+    return weights
+
 
 def tokens(value: str, expand: bool = True) -> set[str]:
     result: set[str] = set()
@@ -196,6 +236,7 @@ def main() -> int:
     task_words.update(tokens(" ".join(args.query)))
     expanded_words = task_words - primary_words
     context_words = project_terms(project) - task_words
+    hints = intent_aliases("\n".join([args.task, *args.query]))
     found = []
     for root, source, priority in roots(project, args.catalog_root, args.only_catalog_roots):
         for path in skill_files(root):
@@ -221,7 +262,11 @@ def main() -> int:
         expanded_name_hits = expanded_words & item["name_words"]
         expanded_description_hits = expanded_words & item["description_words"]
         context_hits = context_words & (item["name_words"] | item["description_words"])
+        key = item["name"].casefold()
+        if key in hints:
+            name_hits.add(key)
         item["score"] = round(sum(6 * importance(w) for w in primary_name_hits)
+                              + 6 * hints.get(key, 0) * importance(key)
                               + sum(3 * importance(w) for w in primary_description_hits)
                               + sum(5 * importance(w) for w in expanded_name_hits)
                               + sum(0.8 * importance(w) for w in expanded_description_hits)

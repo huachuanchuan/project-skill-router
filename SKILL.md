@@ -24,3 +24,12 @@ python <this-skill-directory>/scripts/route.py --task "<original task>" --projec
 ```
 
 Use repeated `--query` values for alternative wording. `--catalog-root` can add another local skill directory. Scores are relative lexical matches, not quality ratings. Read candidates before choosing.
+
+## After installing skills
+
+After an approved installation, apply this workflow automatically to every new skill, including skills bundled with plugins.
+
+1. Read its installed `SKILL.md`. Identify the actual skill ID, distinctive tasks, common Chinese and English expressions, and nearby tasks that belong to another skill.
+2. Record baseline rankings with the real catalogs before changing anything. Add cases to `tests/test_intents.py`. Extend `INTENT_ALIASES` in `scripts/route.py` only where coverage is missing. Map precise bilingual cues to installed IDs in priority order. Preserve existing mappings and invocation restrictions.
+3. Run this client's router with `--task`, `--project`, `--top 12 --json` and its normal catalog roots. For acceptance, omit `--query` and all skill names. Test a typical Chinese request, a fresh Chinese paraphrase and a confusable negative. Check an English paraphrase separately. Confirm the returned ID and path or same-name alternative belong to the intended installation. Expect first place for a distinctive task and top three for a relevant skill in a combined task.
+4. Correct misses and false positives, then rerun `python -B tests/test_intents.py` from the router directory. For installations on both clients, synchronize the relevant changes and verify each client's results independently. Report observed ranks and any remaining gaps. A routing test only inspects candidates and does not run the installed skill.
